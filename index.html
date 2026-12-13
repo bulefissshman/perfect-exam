@@ -574,6 +574,8 @@ let state = {
   qIndex: 0,
   correct: 0,
   answered: false,
+  quizActive: false,
+  startSource: 'category',
   history: JSON.parse(localStorage.getItem('perfect_history') || '[]'),
   totalAnswered: parseInt(localStorage.getItem('perfect_total') || '0'),
   totalCorrect: parseInt(localStorage.getItem('perfect_tcorrect') || '0'),
@@ -615,6 +617,7 @@ function buildHomeCategories() {
 }
 
 function showPage(name) {
+  if (name !== 'quiz') state.quizActive = false;
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById('page-' + name).classList.add('active');
   document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
@@ -625,16 +628,31 @@ function showPage(name) {
   if (name === 'history') renderHistory();
 }
 
-function startQuiz(catId) {
+function trackQuizEvent(name) {
+  if (typeof gtag === 'function') {
+    gtag('event', name, {
+      quiz_category: state.currentCat,
+      start_source: state.startSource,
+    });
+  }
+}
+
+function startQuiz(catId, source = 'category') {
+  const questions = QUESTIONS[catId];
+  if (!questions?.length) return;
   state.currentCat = catId;
-  state.questions = shuffle([...(QUESTIONS[catId] || [])]);
+  state.questions = shuffle([...questions]);
   state.qIndex = 0;
   state.correct = 0;
   state.answered = false;
+  state.quizActive = true;
+  state.startSource = source;
   showPage('quiz');
   const cat = CATEGORIES.find(c => c.id === catId);
   document.getElementById('quiz-cat-label').textContent = cat?.name || catId;
   showQuestion();
+  if (source === 'retry') trackQuizEvent('quiz_retry');
+  trackQuizEvent('quiz_start');
 }
 
 function showQuestion() {
@@ -661,7 +679,7 @@ function showQuestion() {
 }
 
 function answer(idx) {
-  if (state.answered) return;
+  if (!state.quizActive || state.answered) return;
   state.answered = true;
   const q = state.questions[state.qIndex];
   const btns = document.querySelectorAll('.choice-btn');
@@ -689,6 +707,7 @@ function answer(idx) {
 }
 
 function nextQuestion() {
+  if (!state.quizActive || !state.answered) return;
   state.qIndex++;
   if (state.qIndex >= state.questions.length) {
     showResult();
@@ -699,6 +718,8 @@ function nextQuestion() {
 
 function showResult() {
   const total = state.questions.length;
+  if (!state.quizActive || state.qIndex < total) return;
+  state.quizActive = false;
   const pct = total > 0 ? Math.round(state.correct / total * 100) : 0;
   document.getElementById('result-score').textContent = pct + '%';
   document.getElementById('r-total').textContent = total;
@@ -723,9 +744,10 @@ function showResult() {
   localStorage.setItem('perfect_history', JSON.stringify(state.history));
   document.getElementById('sb-hist').textContent = state.history.length;
   showPage('result');
+  trackQuizEvent('quiz_complete');
 }
 
-function retryQuiz() { startQuiz(state.currentCat); }
+function retryQuiz() { startQuiz(state.currentCat, 'retry'); }
 
 function renderHistory() {
   const el = document.getElementById('history-list');
